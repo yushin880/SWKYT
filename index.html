@@ -52,12 +52,12 @@
   :focus-visible { outline: 3px solid #e0a100; outline-offset: 1px; }
 
   /* ---- 用紙 ---- */
-  .desk { padding: 14px 20px 40px; overflow-x: auto; }
+  .desk { padding: 14px 20px 90px; overflow-x: auto; }
   .sheet {
     display: flex; gap: calc(var(--u) * 8);   /* 2つの表を左に詰めて並べる */
-    --box: 4.5; --gap: 3.2; --font: 3.7; --list: 53;   /* 1行 = 名前の四角 + 矢印のすき間 */
+    --box: 4.4; --gap: 3.1; --font: 3.7; --list: 53;   /* 1行 = 名前の四角 + 矢印のすき間 */
     width: calc(var(--u) * 297); height: calc(var(--u) * 210);
-    padding: calc(var(--u) * 5) calc(var(--u) * 8);
+    padding: calc(var(--u) * 5) calc(var(--u) * 8);   /* 下は約13mm空く。ブラウザが印刷するURLと重ならないように */
     background: #fff; box-shadow: 0 2px 10px rgb(0 0 0 / .18);
     font-size: calc(var(--u) * var(--font));
     overflow: hidden;
@@ -66,9 +66,9 @@
 
   .date {
     display: flex; justify-content: center; gap: .8em;
-    width: 100%; margin: 0 0 calc(var(--u) * 1); padding: 0;
+    width: 100%; margin: 0 0 calc(var(--u) * .6); padding: 0;
     border: 0; background: none; cursor: pointer;
-    font-size: 1.35em; line-height: 1;
+    font-size: 1.25em; line-height: 1;
   }
   .date span { border: 1px solid var(--line); padding: .28em .7em; font-variant-numeric: tabular-nums; }
   .date span + span { padding-inline: .3em; }
@@ -78,7 +78,7 @@
     grid-template-columns: 5fr 22.5fr 4.5fr 18fr;
     column-gap: calc(var(--u) * 1);
   }
-  .head { height: calc(var(--u) * 4.4); font-size: .8em; text-align: center; }
+  .head { height: calc(var(--u) * 3.8); font-size: .8em; text-align: center; }
   .head b { grid-column: 4; font-weight: 400; white-space: nowrap; }
 
   .row { position: relative; grid-template-rows: calc(var(--u) * var(--box)) calc(var(--u) * var(--gap)); }
@@ -117,7 +117,7 @@
     font-variant-numeric: tabular-nums;
   }
   .move small { font-size: 1em; }
-  /* 24番の「分」の右 → 表と表の間を上へ → 25番。線の高さ 180.95 = 23.5行 × (--box + --gap) */
+  /* 左の表の最後の「分」の右 → 表と表の間を上へ → 右の表の最初 */
   .link {
     position: absolute; pointer-events: none;
     right: calc(100% + var(--u) * 4); width: calc(var(--u) * 29.6);
@@ -183,6 +183,7 @@
 <script>
 (() => {
   const ROWS = 24;   // 1つの表の行数。1日分なら1〜48番の続き、2日分なら左右とも1〜24番
+  const PITCH = 7.5;   // 1行の高さ(mm)。CSS の --box + --gap と同じにする
   const KEY = 'otodoke-shorui-v1';
   const $ = id => document.getElementById(id);
   const pad = n => String(n).padStart(2, '0');
@@ -193,6 +194,7 @@
   // 左右の表を作る
   const timeBox = label => `
       <span class="box time">(<input class="h" type="tel" data-label="${label}（時）" autocomplete="off"><span class="colon">:</span><input class="m" type="tel" data-label="${label}（分）" autocomplete="off">)</span>`;
+  const linkH = (ROWS - .5) * PITCH;   // 左右をつなぐ線の高さ
   for (let n = 0; n < ROWS * 2; n++) {
     if (n % ROWS === 0) {
       const list = document.createElement('div');
@@ -213,7 +215,7 @@
         <span class="box"><small>(</small><input class="min" type="tel" data-label="次の家まで何分" autocomplete="off"><small>)分</small></span>
       </span>`;
     // 左の表のいちばん下から、右の表のいちばん上へつなぐ線
-    if (n === ROWS) row.insertAdjacentHTML('beforeend', `<span class="link" aria-hidden="true"><svg viewBox="0 0 10 10"><path d="M0 180.95H27.9Q29.4 180.95 29.4 179.45V0H33.2M31.5 -1.6L33.2 0L31.5 1.6" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"/></svg></span>`);
+    if (n === ROWS) row.insertAdjacentHTML('beforeend', `<span class="link" aria-hidden="true"><svg viewBox="0 0 10 10"><path d="M0 ${linkH}H27.9Q29.4 ${linkH} 29.4 ${linkH - 1.5}V0H33.2M31.5 -1.6L33.2 0L31.5 1.6" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"/></svg></span>`);
     $('sheet').lastElementChild.append(row);
   }
   const all = sel => [...$('sheet').querySelectorAll(sel)];
@@ -320,7 +322,7 @@
 
   function save() {
     doc.mode = mode;
-    doc[mode] = { date: $('date').value, date2: $('date2').value, lines: getAll() };
+    doc[mode] = { date: $('date').value, date2: $('date2').value, per: ROWS, lines: getAll() };
     try {
       localStorage.setItem(KEY, JSON.stringify(doc));
       $('status').textContent = '';
@@ -346,7 +348,9 @@
     $('date').value = d.date ?? today();
     $('date2').value = d.date2 || nextDay($('date').value);
     showDate();
-    setAll(d.lines || []);
+    // 2日分は、保存したときと行数が変わっていても左右の日が混ざらないように分けて読む
+    const lines = d.lines || [], per = (d.per || 24) * 3;
+    setAll(two ? Array.from({ length: ROWS * 6 }, (_, i) => lines[i < ROWS * 3 ? i : per + i - ROWS * 3]) : lines);
     setErased(null);
   }
 
