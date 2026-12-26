@@ -143,11 +143,14 @@
   @media (max-width: 800px) {
     .bar, .desk { padding-inline: 12px; }
     .hint { margin-inline: 12px; }
+    .bar { position: static; }
+    .bar .modes label { padding: 0 9px; gap: 5px; font-size: 13px; }
     .bar .right { margin-left: 0; }
   }
 
   @media print {
     :root { --u: 1mm; }
+    :root.phone { --u: .7mm; }   /* ブラウザのメニューから直接印刷されても、1ページに入るように小さめにする */
     body { background: #fff; }
     .bar, .hint { display: none; }
     .desk { padding: 0; overflow: visible; }
@@ -453,7 +456,89 @@
     showMode(r.value);
     save();
   }));
-  $('print').onclick = () => window.print();
+  // ---- 印刷 ----
+  // スマホのブラウザは余白やURLを勝手に付けて2ページに分けることがあるので、
+  // 画面の紙と同じ配置を絵にして、A4横1ページのPDFにしてから渡す
+  function drawSheet() {
+    const W = 3508, H = 2480;   // A4横 300dpi
+    const paper = $('sheet').getBoundingClientRect(), k = W / paper.width, mm = W / 297;
+    const canvas = document.createElement('canvas');
+    canvas.width = W; canvas.height = H;
+    const c = canvas.getContext('2d');
+    c.fillStyle = '#fff'; c.fillRect(0, 0, W, H);
+    c.fillStyle = c.strokeStyle = '#111';
+    c.textAlign = 'center';
+    c.lineCap = c.lineJoin = 'round';
+    const at = r => ({ x: (r.left - paper.left) * k, y: (r.top - paper.top) * k, w: r.width * k, h: r.height * k });
+    const text = (s, rect, el) => {
+      const r = at(rect), st = getComputedStyle(el);
+      c.font = `${st.fontWeight} ${parseFloat(st.fontSize) * k}px ${st.fontFamily}`;
+      const m = c.measureText(s);
+      c.fillText(s, r.x + r.w / 2, r.y + r.h / 2 + (m.fontBoundingBoxAscent - m.fontBoundingBoxDescent) / 2);
+    };
+
+    c.lineWidth = mm * 0.22;
+    all('.date span, .row > .box').forEach(el => { const r = at(el.getBoundingClientRect()); c.strokeRect(r.x, r.y, r.w, r.h); });
+    all('.num').forEach(el => {
+      const r = at(el.getBoundingClientRect());
+      c.beginPath(); c.arc(r.x + r.w / 2, r.y + r.h / 2, r.w / 2, 0, Math.PI * 2); c.stroke();
+    });
+
+    const walker = document.createTreeWalker($('sheet'), NodeFilter.SHOW_TEXT);
+    for (let n; (n = walker.nextNode());) {
+      if (!n.data.trim() || !visible(n.parentElement)) continue;
+      const range = document.createRange();
+      range.selectNodeContents(n);
+      text(n.data.trim(), range.getBoundingClientRect(), n.parentElement);
+    }
+    inputs.forEach(el => { if (el.value && visible(el)) text(el.value, el.getBoundingClientRect(), el); });
+
+    all('svg').forEach(svg => {
+      if (!visible(svg)) return;
+      const r = at(svg.getBoundingClientRect()), path = svg.querySelector('path');
+      c.save();
+      c.translate(r.x, r.y);
+      c.scale(r.w / svg.viewBox.baseVal.width, r.h / svg.viewBox.baseVal.height);
+      c.lineWidth = parseFloat(getComputedStyle(path).strokeWidth);
+      c.stroke(new Path2D(path.getAttribute('d')));
+      c.restore();
+    });
+    return canvas;
+  }
+
+  function makePdf() {
+    const canvas = drawSheet();
+    const jpg = atob(canvas.toDataURL('image/jpeg', 0.92).split(',')[1]);
+    const page = 'q 841.89 0 0 595.28 0 0 cm /I Do Q';
+    const objs = [
+      '<< /Type /Catalog /Pages 2 0 R >>',
+      '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+      '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 841.89 595.28] /Resources << /XObject << /I 4 0 R >> >> /Contents 5 0 R >>',
+      `<< /Type /XObject /Subtype /Image /Width ${canvas.width} /Height ${canvas.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpg.length} >>\nstream\n${jpg}\nendstream`,
+      `<< /Length ${page.length} >>\nstream\n${page}\nendstream`
+    ];
+    let pdf = '%PDF-1.4\n';
+    const pos = objs.map((o, i) => { const p = pdf.length; pdf += `${i + 1} 0 obj\n${o}\nendobj\n`; return p; });
+    const xref = pdf.length;
+    pdf += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${pos.map(p => `${String(p).padStart(10, '0')} 00000 n \n`).join('')}`;
+    pdf += `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
+    return Uint8Array.from(pdf, ch => ch.charCodeAt(0));
+  }
+
+  const phone = matchMedia('(pointer: coarse)').matches || /iPhone|iPad|Android/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  document.documentElement.classList.toggle('phone', phone);
+
+  $('print').onclick = async () => {
+    document.activeElement?.blur();
+    if (!phone) { window.print(); return; }
+    const days = [$('date').value, mode === 'two' && $('date2').value].filter(Boolean).join('と');
+    const file = new File([makePdf()], `お届け書類${days && '_' + days}.pdf`, { type: 'application/pdf' });
+    if (navigator.canShare?.({ files: [file] })) {
+      try { await navigator.share({ files: [file] }); return; }   // 共有メニューの「プリント」で印刷する
+      catch (e) { if (e.name === 'AbortError') return; }   // 自分で閉じたときは何もしない
+    }
+    location.href = URL.createObjectURL(file);   // 共有メニューが使えないときは、PDFをそのまま開く
+  };
   addEventListener('beforeprint', () => document.activeElement?.blur());
 
   load();
