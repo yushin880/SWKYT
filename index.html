@@ -151,7 +151,7 @@
     body { background: #fff; }
     .bar, .hint { display: none; }
     .desk { padding: 0; overflow: visible; }
-    .sheet { box-shadow: none; break-inside: avoid; }
+    .sheet { box-shadow: none; break-inside: avoid; width: auto; height: auto; padding-bottom: 0; overflow: visible; }   /* 余白やURLが付いても2枚に分かれないように、高さを固定しない */
     .box, .box.bad, .box:focus-within, .time input:focus { background: none; outline: none; }
   }
 </style>
@@ -161,8 +161,8 @@
 
 <div class="bar">
   <fieldset class="modes" aria-label="書類の使い方">
-    <label><input type="radio" name="mode" value="one"> 1日分（1〜46番）</label>
-    <label><input type="radio" name="mode" value="two"> 2日分（1〜23番が2つ）</label>
+    <label><input type="radio" name="mode" value="one"> 1日分（1〜40番）</label>
+    <label><input type="radio" name="mode" value="two"> 2日分（1〜20番が2つ）</label>
   </fieldset>
   <label><span id="dateLabel">お届け日</span> <input type="date" id="date"></label>
   <label id="date2Box">右の日付 <input type="date" id="date2"></label>
@@ -182,7 +182,7 @@
 
 <script>
 (() => {
-  const ROWS = 23;   // 1つの表の行数。1日分なら1〜46番の続き、2日分なら左右とも1〜23番
+  const ROWS = 20;   // 1つの表の行数。1日分なら1〜40番の続き、2日分なら左右とも1〜20番
   const PITCH = 8;   // 1行の高さ(mm)。CSS の --box + --gap と同じにする
   const KEY = 'otodoke-shorui-v1';
   const $ = id => document.getElementById(id);
