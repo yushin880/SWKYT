@@ -45,7 +45,7 @@
   .bar button:hover { background: #eef2f0; }
   .bar .print { background: var(--accent); border-color: var(--accent); color: #fff; padding: 0 26px; font-weight: 700; }
   .bar .print:hover { background: #174a39; }
-  .bar .right { margin-left: auto; display: flex; gap: 10px; }
+  .bar .right { margin-left: auto; display: flex; flex-wrap: wrap; gap: 10px; }
   .hint { margin: 14px 20px 0; font-size: 14px; line-height: 1.7; color: #434d49; }
   #status { color: var(--alert); font-weight: 700; }
 
@@ -55,9 +55,9 @@
   .desk { padding: 14px 20px 90px; overflow-x: auto; }
   .sheet {
     display: flex; gap: calc(var(--u) * 8);   /* 2つの表を左に詰めて並べる */
-    --box: 4.4; --gap: 3.1; --font: 3.7; --list: 53;   /* 1行 = 名前の四角 + 矢印のすき間 */
+    --box: 4.1; --gap: 2.8; --font: 3.6; --list: 53;   /* 1行 = 名前の四角 + 矢印のすき間 */
     width: calc(var(--u) * 297); height: calc(var(--u) * 210);
-    padding: calc(var(--u) * 5) calc(var(--u) * 8);   /* 下は約13mm空く。ブラウザが印刷するURLと重ならないように */
+    padding: calc(var(--u) * 4.5) calc(var(--u) * 8) 0;   /* 下は約28mm空ける。iPhoneなどが付ける余白やURLで欠けないように */
     background: #fff; box-shadow: 0 2px 10px rgb(0 0 0 / .18);
     font-size: calc(var(--u) * var(--font));
     overflow: hidden;
@@ -96,11 +96,11 @@
   .box input {
     flex: 1; min-width: 0; width: 100%; height: 100%;
     border: 0; background: none; padding: 0 .4em; text-align: center;
-    font-size: calc(1em * var(--fit, 1));
+    font-size: calc(1em * var(--fit, 1)); line-height: 1;
   }
   /* 時間：「時」と「分」を別々の欄にし、コロンは常に出しておく */
   .time { padding: 0 .3em; cursor: text; }
-  .time input { height: 86%; padding: 0; font-variant-numeric: tabular-nums; }
+  .time input { padding: 0; font-variant-numeric: tabular-nums; }
   .time input:focus { background: #ffd766; }
   .time.text .colon, .time.text .m { display: none; }   /* 「午前中」など文字のとき */
 
@@ -108,12 +108,12 @@
   .move {
     grid-area: 2 / 2; justify-self: center; height: 100%;
     display: flex; align-items: center; gap: calc(var(--u) * .8);
-    font-size: .74em; line-height: 1;
+    font-size: .68em; line-height: 1;
   }
   .move svg { flex: none; width: calc(var(--u) * 2.8); height: calc(var(--u) * 2.7); }
   .move .box { height: 100%; border: 0; }
   .move .box input {
-    flex: none; width: calc(var(--u) * 10); height: 88%; padding: 0;
+    flex: none; width: calc(var(--u) * 10); height: 100%; padding: 0;
     font-variant-numeric: tabular-nums;
   }
   .move small { font-size: 1em; }
@@ -143,6 +143,8 @@
   @media (max-width: 800px) {
     .bar, .desk { padding-inline: 12px; }
     .hint { margin-inline: 12px; }
+    .bar { position: static; }
+    .bar .modes label { padding: 0 9px; gap: 5px; font-size: 13px; }
     .bar .right { margin-left: 0; }
   }
 
@@ -151,7 +153,8 @@
     body { background: #fff; }
     .bar, .hint { display: none; }
     .desk { padding: 0; overflow: visible; }
-    .sheet { box-shadow: none; break-inside: avoid; }
+    /* 紙の大きさに固定しない。余白が付いたり縦向きになったりしても、縮んだり2枚に分かれたりしない */
+    .sheet { box-shadow: none; break-inside: avoid; width: auto; height: auto; overflow: visible; }
     .box, .box.bad, .box:focus-within, .time input:focus { background: none; outline: none; }
   }
 </style>
@@ -168,6 +171,7 @@
   <label id="date2Box">右の日付 <input type="date" id="date2"></label>
   <div class="right">
     <button type="button" id="clear">入力を全部消す</button>
+    <button type="button" id="pdf">PDFで保存</button>
     <button type="button" id="print" class="print">印刷する</button>
   </div>
 </div>
@@ -183,7 +187,7 @@
 <script>
 (() => {
   const ROWS = 24;   // 1つの表の行数。1日分なら1〜48番の続き、2日分なら左右とも1〜24番
-  const PITCH = 7.5;   // 1行の高さ(mm)。CSS の --box + --gap と同じにする
+  const PITCH = 6.9;   // 1行の高さ(mm)。CSS の --box + --gap と同じにする
   const KEY = 'otodoke-shorui-v1';
   const $ = id => document.getElementById(id);
   const pad = n => String(n).padStart(2, '0');
@@ -453,6 +457,93 @@
     showMode(r.value);
     save();
   }));
+  // ---- PDFで保存 ----
+  // 画面の紙と同じ配置を絵にして、A4横のPDFに入れる。ブラウザの印刷を通さないのでURLや日付は付かない
+  function drawSheet() {
+    const W = 3508, H = 2480;   // A4横 300dpi
+    const paper = $('sheet').getBoundingClientRect(), k = W / paper.width, mm = W / 297;
+    const canvas = document.createElement('canvas');
+    canvas.width = W; canvas.height = H;
+    const c = canvas.getContext('2d');
+    c.fillStyle = '#fff'; c.fillRect(0, 0, W, H);
+    c.fillStyle = c.strokeStyle = '#111';
+    c.textAlign = 'center';
+    c.lineCap = c.lineJoin = 'round';
+    const at = r => ({ x: (r.left - paper.left) * k, y: (r.top - paper.top) * k, w: r.width * k, h: r.height * k });
+    const text = (s, rect, el) => {
+      const r = at(rect), st = getComputedStyle(el);
+      c.font = `${st.fontWeight} ${parseFloat(st.fontSize) * k}px ${st.fontFamily}`;
+      const m = c.measureText(s);
+      c.fillText(s, r.x + r.w / 2, r.y + r.h / 2 + (m.fontBoundingBoxAscent - m.fontBoundingBoxDescent) / 2);
+    };
+
+    c.lineWidth = mm * 0.22;
+    all('.date span, .row > .box').forEach(el => { const r = at(el.getBoundingClientRect()); c.strokeRect(r.x, r.y, r.w, r.h); });
+    all('.num').forEach(el => {
+      const r = at(el.getBoundingClientRect());
+      c.beginPath(); c.arc(r.x + r.w / 2, r.y + r.h / 2, r.w / 2, 0, Math.PI * 2); c.stroke();
+    });
+
+    const walker = document.createTreeWalker($('sheet'), NodeFilter.SHOW_TEXT);
+    for (let n; (n = walker.nextNode());) {
+      if (!n.data.trim() || !visible(n.parentElement)) continue;
+      const range = document.createRange();
+      range.selectNodeContents(n);
+      text(n.data.trim(), range.getBoundingClientRect(), n.parentElement);
+    }
+    inputs.forEach(el => { if (el.value && visible(el)) text(el.value, el.getBoundingClientRect(), el); });
+
+    all('svg').forEach(svg => {
+      if (!visible(svg)) return;
+      const r = at(svg.getBoundingClientRect()), path = svg.querySelector('path');
+      c.save();
+      c.translate(r.x, r.y);
+      c.scale(r.w / svg.viewBox.baseVal.width, r.h / svg.viewBox.baseVal.height);
+      c.lineWidth = parseFloat(getComputedStyle(path).strokeWidth);
+      c.stroke(new Path2D(path.getAttribute('d')));
+      c.restore();
+    });
+    return canvas;
+  }
+
+  function makePdf() {
+    const canvas = drawSheet();
+    const jpg = atob(canvas.toDataURL('image/jpeg', 0.92).split(',')[1]);
+    const page = 'q 841.89 0 0 595.28 0 0 cm /I Do Q';
+    const objs = [
+      '<< /Type /Catalog /Pages 2 0 R >>',
+      '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+      '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 841.89 595.28] /Resources << /XObject << /I 4 0 R >> >> /Contents 5 0 R >>',
+      `<< /Type /XObject /Subtype /Image /Width ${canvas.width} /Height ${canvas.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpg.length} >>\nstream\n${jpg}\nendstream`,
+      `<< /Length ${page.length} >>\nstream\n${page}\nendstream`
+    ];
+    let pdf = '%PDF-1.4\n';
+    const pos = objs.map((o, i) => { const p = pdf.length; pdf += `${i + 1} 0 obj\n${o}\nendobj\n`; return p; });
+    const xref = pdf.length;
+    pdf += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${pos.map(p => `${String(p).padStart(10, '0')} 00000 n \n`).join('')}`;
+    pdf += `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
+    return Uint8Array.from(pdf, ch => ch.charCodeAt(0));
+  }
+
+  $('pdf').onclick = async () => {
+    document.activeElement?.blur();
+    const days = [$('date').value, mode === 'two' && $('date2').value].filter(Boolean).join('と');
+    const file = new File([makePdf()], `お届け書類${days && '_' + days}.pdf`, { type: 'application/pdf' });
+    // スマホは共有メニューを出す（そこから「プリント」や「ファイルに保存」ができる）
+    const phone = /iPhone|iPad|Android/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+    if (phone && navigator.canShare?.({ files: [file] })) {
+      try { await navigator.share({ files: [file] }); return; }
+      catch (e) { if (e.name === 'AbortError') return; }   // 自分で閉じたときは何もしない
+    }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(file);
+    a.download = file.name;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  };
+
   $('print').onclick = () => window.print();
   addEventListener('beforeprint', () => document.activeElement?.blur());
 
