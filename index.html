@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>お届け書類作成ソフト</title>
+<style>
+  :root {
+    --u: clamp(.85mm, (100vw - 60px) / 297, 1.3mm);  /* 画面では窓の幅に合わせる。印刷時は 1mm = 実寸 */
+    --ink: #1c2321;
+    --line: #56605c;
+    --accent: #1f5f4a;
+    --alert: #b3261e;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: #dfe3e0;
+    color: var(--ink);
+    font-family: "BIZ UDPGothic", "Yu Gothic UI", "Yu Gothic", Meiryo, sans-serif;
+  }
+  button, input, select { font: inherit; color: inherit; }
+
+  /* ---- 上の操作バー ---- */
+  .bar {
+    position: sticky; top: 0; left: 0; z-index: 2;
+    display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center;
+    padding: 12px 20px;
+    background: #fff; border-bottom: 1px solid #bcc4c0;
+    font-size: 15px;
+  }
+  .bar label { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+  .bar input, .bar select, .bar button {
+    min-height: 42px; padding: 0 12px;
+    border: 1px solid #89938e; border-radius: 6px; background: #fff;
+  }
+  .bar button { cursor: pointer; white-space: nowrap; }
+  .bar button:hover { background: #eef2f0; }
+  .bar .print { background: var(--accent); border-color: var(--accent); color: #fff; padding: 0 26px; font-weight: 700; }
+  .bar .print:hover { background: #174a39; }
+  .bar .right { margin-left: auto; display: flex; gap: 10px; }
+  .hint { margin: 14px 20px 0; font-size: 14px; line-height: 1.7; color: #434d49; }
+  #status { color: var(--alert); font-weight: 700; }
+
+  :focus-visible { outline: 3px solid #e0a100; outline-offset: 1px; }
+
+  /* ---- 用紙 ---- */
+  .desk { padding: 14px 20px 40px; overflow-x: auto; }
+  .sheet {
+    display: flex; justify-content: space-between;
+    --row: 7.1; --box: 6; --font: 4; --list: 132;
+    width: calc(var(--u) * 297); height: calc(var(--u) * 210);
+    padding: calc(var(--u) * 7) calc(var(--u) * 8);
+    background: #fff; box-shadow: 0 2px 10px rgb(0 0 0 / .18);
+    font-size: calc(var(--u) * var(--font));
+    overflow: hidden;
+  }
+  .list { width: calc(var(--u) * var(--list)); }
+  .sheet.blank .list + .list { visibility: hidden; }   /* 右側を白紙にする */
+
+  .date {
+    display: flex; justify-content: center; gap: .8em;
+    width: 100%; margin: 0 0 calc(var(--u) * 1); padding: 0;
+    border: 0; background: none; cursor: pointer;
+    font-size: 1.35em; line-height: 1;
+  }
+  .date span { border: 1px solid var(--line); padding: .28em .7em; font-variant-numeric: tabular-nums; }
+  .date span + span { padding-inline: .3em; }
+
+  .head, .row {
+    display: grid; align-items: center;
+    grid-template-columns: 7fr 61fr 8fr 26fr 26fr;
+    column-gap: calc(var(--u) * 1.6);
+  }
+  .head { height: calc(var(--u) * 5); font-size: .8em; text-align: center; }
+  .head b { grid-column: 4; font-weight: 400; white-space: nowrap; }
+  .head input {
+    grid-column: 5; width: 100%; height: 100%; padding: 0;
+    border: 0; background: none; text-align: center;
+  }
+  .head input::placeholder { color: #69736f; }
+
+  .row { height: calc(var(--u) * var(--row)); }
+  .num {
+    justify-self: center;
+    width: 1.8em; height: 1.8em; border: 1px solid var(--line); border-radius: 50%;
+    display: grid; place-items: center;
+    font-size: .7em; line-height: 1; font-variant-numeric: tabular-nums;
+  }
+  .box {
+    display: flex; align-items: center;
+    height: calc(var(--u) * var(--box)); min-width: 0;
+    border: 1px solid var(--line);
+  }
+  .box input {
+    flex: 1; min-width: 0; width: 100%; height: 100%;
+    border: 0; background: none; padding: 0 .4em; text-align: center;
+    font-size: calc(1em * var(--fit, 1));
+  }
+  .time { padding: 0 .3em; }
+  .time input { padding: 0; font-variant-numeric: tabular-nums; }
+  .time input::placeholder { color: var(--ink); opacity: 1; }
+  .box:focus-within { background: #fff6d6; }
+  .box input:focus { outline: none; }
+  .box:focus-within { outline: 2px solid #e0a100; }
+  .box.bad { background: #fde7e5; outline: 2px solid var(--alert); }
+
+  @media (max-width: 800px) {
+    .bar, .desk { padding-inline: 12px; }
+    .hint { margin-inline: 12px; }
+    .bar .right { margin-left: 0; }
+  }
+
+  @media print {
+    :root { --u: 1mm; }
+    body { background: #fff; }
+    .bar, .hint { display: none; }
+    .desk { padding: 0; overflow: visible; }
+    .sheet { box-shadow: none; break-inside: avoid; }
+    .head input::placeholder { color: transparent; }
+    .box, .box.bad, .box:focus-within { background: none; outline: none; }
+  }
+</style>
+<style>@page { size: A4 landscape; margin: 0; }</style>
+</head>
+<body>
+
+<div class="bar">
+  <label>お届け日 <input type="date" id="date"></label>
+  <label>右側
+    <select id="side">
+      <option value="blank">白紙</option>
+      <option value="list">26〜50番を出す</option>
+    </select>
+  </label>
+  <div class="right">
+    <button type="button" id="clear">名前と時間を全部消す</button>
+    <button type="button" id="print" class="print">印刷する</button>
+  </div>
+</div>
+<p class="hint">
+  下の紙の四角をクリックして入力します。Enterで次の四角へ進みます。時間は「930」と打つと 9:30 になります。入力した内容は自動で保存されます。
+  <span id="status" role="status"></span>
+  <b id="hidden" role="status"></b>
+</p>
+
+<div class="desk">
+  <main class="sheet" id="sheet"></main>
+</div>
+
+<script>
+(() => {
+  const ROWS = 25;   // 片側の行数。左が1〜25番、右が26〜50番
+  const KEY = 'otodoke-shorui-v1';
+  const $ = id => document.getElementById(id);
+  const pad = n => String(n).padStart(2, '0');
+  const today = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+
+  // 左右の表を作る
+  for (let i = 1; i <= ROWS * 2; i++) {
+    if (i % ROWS === 1) {
+      const list = document.createElement('div');
+      list.className = 'list';
+      list.innerHTML = `
+        <button type="button" class="date" title="クリックで日付を変更"><span class="md"></span><span class="wd"></span></button>
+        <div class="head"><b>お届け時間</b><input class="head2" placeholder="見出し(任意)" aria-label="右の時間の見出し" maxlength="10" autocomplete="off"></div>`;
+      $('sheet').append(list);
+    }
+    const row = document.createElement('div');
+    row.className = 'row';
+    row.innerHTML = `
+      <span class="num">${i}</span>
+      <span class="box"><input data-col="0" aria-label="${i}番 お名前" autocomplete="off"></span>
+      <span>様</span>
+      <span class="box time">(<input data-col="1" aria-label="${i}番 お届け時間" placeholder=":" autocomplete="off">)</span>
+      <span class="box time">(<input data-col="2" aria-label="${i}番 右の時間" placeholder=":" autocomplete="off">)</span>`;
+    $('sheet').lastElementChild.append(row);
+  }
+  const all = sel => [...$('sheet').querySelectorAll(sel)];
+  const cells = all('.row input');
+  const heads = all('.head2');
+  const setText = (sel, text) => all(sel).forEach(el => { el.textContent = text; });
+
+  // 「930」「9時半」「１４」などを 9:30 の形にそろえる。「午前中」などの文字はそのまま残す
+  function formatTime(text) {
+    const t = text.normalize('NFKC').replace(/\s/g, '').replace('時半', '時30');
+    const m = t.match(/^(\d{1,2})(?:[:時.](\d{1,2})?分?)?$/) || t.match(/^(\d{1,2})(\d{2})$/);
+    if (!m) return { text: text.trim(), bad: /^[\d:.]+$/.test(t) };
+    const h = +m[1], min = +(m[2] || 0);
+    return h > 24 || min > 59 ? { text: t, bad: true } : { text: `${h}:${pad(min)}`, bad: false };
+  }
+
+  // 長い文字は四角に収まるまで小さくする
+  function fit(el) {
+    el.style.setProperty('--fit', 1);
+    for (let s = 1; el.scrollWidth > el.clientWidth && s > 0.4;) {
+      s -= 0.05;
+      el.style.setProperty('--fit', s.toFixed(2));
+    }
+  }
+
+  // 名前は大きさだけ、時間は書き方もそろえる
+  const check = el => el.dataset.col === '0' ? fit(el) : checkTime(el);
+
+  function checkTime(el) {
+    const r = formatTime(el.value);
+    el.value = r.text;
+    el.parentElement.classList.toggle('bad', r.bad);
+    el.title = r.bad ? 'この時間は正しくないようです' : '';
+    fit(el);
+  }
+
+  function showDate() {
+    const v = $('date').value;
+    if (!v) { setText('.md', '　/　'); setText('.wd', '(　)'); return; }
+    const [y, m, d] = v.split('-').map(Number);
+    setText('.md', `${m}/${d}`);
+    setText('.wd', `(${'日月火水木金土'[new Date(y, m - 1, d).getDay()]})`);
+  }
+
+  function showSide() {
+    const blank = $('side').value === 'blank';
+    $('sheet').classList.toggle('blank', blank);
+    $('hidden').textContent = blank && cells.slice(ROWS * 3).some(c => c.value)
+      ? '26〜50番に入力がありますが、右側が白紙なので印刷されません。' : '';
+  }
+
+  function save() {
+    try {
+      localStorage.setItem(KEY, JSON.stringify({
+        date: $('date').value, side: $('side').value, head2: heads[0].value,
+        cells: cells.map(c => c.value)
+      }));
+      $('status').textContent = '';
+    } catch {
+      $('status').textContent = '自動保存ができません。閉じる前に印刷してください。';
+    }
+  }
+
+  function load() {
+    let d = {};
+    try { d = JSON.parse(localStorage.getItem(KEY)) || {}; } catch {}
+    $('date').value = d.date ?? today();
+    heads.forEach(h => { h.value = d.head2 || ''; });
+    cells.forEach((c, i) => { c.value = d.cells?.[i] || ''; });
+    $('side').value = d.side === 'list' ? 'list' : 'blank';
+    showDate();
+    showSide();
+    cells.forEach(check);
+  }
+
+  // 全部消す ⇔ 元に戻す
+  let erased = null;
+  const setErased = v => {
+    erased = v;
+    $('clear').textContent = v ? '消したのを元に戻す' : '名前と時間を全部消す';
+  };
+  $('clear').onclick = () => {
+    if (erased) {
+      cells.forEach((c, i) => { c.value = erased[i]; });
+      setErased(null);
+    } else {
+      if (!cells.some(c => c.value)) return;
+      const before = cells.map(c => c.value);
+      cells.forEach(c => { c.value = ''; });
+      setErased(before);
+    }
+    cells.forEach(check);
+    showSide();
+    save();
+  };
+
+  $('sheet').addEventListener('input', e => {
+    if (e.target.classList.contains('head2')) {   // 見出しは左右で同じにする
+      heads.forEach(h => { if (h !== e.target) h.value = e.target.value; });
+      save();
+      return;
+    }
+    setErased(null);
+    e.target.parentElement.classList.remove('bad');
+    fit(e.target);
+    save();
+  });
+  $('sheet').addEventListener('change', e => {
+    if (!cells.includes(e.target)) return;
+    check(e.target);
+    save();
+  });
+  $('sheet').addEventListener('keydown', e => {
+    if (!cells.includes(e.target) || e.isComposing || e.keyCode === 229) return;   // 漢字変換中のEnterでは動かさない
+    const step = { Enter: e.shiftKey ? -1 : 1, ArrowDown: 3, ArrowUp: -3 }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    const next = cells[cells.indexOf(e.target) + step];
+    if (next && getComputedStyle(next).visibility === 'visible') { next.focus(); next.select(); } else e.target.blur();
+  });
+
+  $('date').addEventListener('input', () => { showDate(); save(); });
+  all('.date').forEach(b => { b.onclick = () => { $('date').focus(); try { $('date').showPicker(); } catch {} }; });
+  $('side').addEventListener('change', () => { showSide(); save(); });
+  $('print').onclick = () => window.print();
+  addEventListener('beforeprint', () => document.activeElement?.blur());
+
+  load();
+})();
+</script>
+</body>
+</html>
