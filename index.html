@@ -52,7 +52,7 @@
   :focus-visible { outline: 3px solid #e0a100; outline-offset: 1px; }
 
   /* ---- 用紙 ---- */
-  .desk { padding: 14px 20px 40px; overflow-x: auto; }
+  .desk { position: relative; padding: 14px 20px 40px; overflow-x: auto; }
   .sheet {
     display: flex; gap: calc(var(--u) * 8);   /* 2つの表を左に詰めて並べる */
     --box: 4.7; --gap: 3.3; --font: 3.7; --list: 53;   /* 1行 = 名前の四角 + 矢印のすき間 */
@@ -83,11 +83,12 @@
 
   .row { position: relative; grid-template-rows: calc(var(--u) * var(--box)) calc(var(--u) * var(--gap)); }
   .num {
-    justify-self: center;
+    position: relative; justify-self: center; padding: 0; background: none; cursor: pointer;
     width: 1.75em; height: 1.75em; border: 1px solid var(--line); border-radius: 50%;
     display: grid; place-items: center;
     font-size: .7em; line-height: 1; font-variant-numeric: tabular-nums;
   }
+  .num::after { content: ""; position: absolute; inset: -.6em -.45em; }   /* 指で押しやすいように、押せる範囲だけ広げる */
   .box {
     display: flex; align-items: center;
     height: calc(var(--u) * var(--box)); min-width: 0;
@@ -129,7 +130,26 @@
   .sheet.two .link { display: none; }
   .sheet.two .row:last-child .move { visibility: hidden; }
   .link svg { position: absolute; left: 0; top: 0; overflow: visible; width: calc(var(--u) * 10); height: calc(var(--u) * 10); }
+  /* 番号を押すと出るメニュー */
+  .menu {
+    position: absolute; z-index: 1; width: 150px;
+    padding: 8px; border: 1px solid #89938e; border-radius: 8px;
+    background: #fff; box-shadow: 0 4px 16px rgb(0 0 0 / .25);
+    font-size: 15px;
+  }
+  .menu p { margin: 2px 4px 8px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .menu button {
+    display: block; width: 100%; min-height: 42px; margin-top: 6px; padding: 0 10px;
+    border: 1px solid #89938e; border-radius: 6px; background: #fff; text-align: left; cursor: pointer;
+  }
+  .menu button:hover:enabled { background: #eef2f0; }
+  .menu button:disabled { color: #9aa39f; border-color: #cfd5d2; cursor: default; }
+  .menu .wipe { color: var(--alert); }
+
   @media screen {
+    .num { background: #e2eee9; border-color: var(--accent); }
+    .row.picked .num { background: var(--accent); color: #fff; }
+    .row.picked .box { background: #fff6d6; }
     .move .box input { background: #eef2f0; }
     .move .box:focus-within input { background: #ffd766; }
   }
@@ -152,7 +172,7 @@
     :root { --u: 1mm; }
     :root.phone { --u: .7mm; }   /* ブラウザのメニューから直接印刷されても、1ページに入るように小さめにする */
     body { background: #fff; }
-    .bar, .hint { display: none; }
+    .bar, .hint, .menu { display: none; }
     .desk { padding: 0; overflow: visible; }
     .sheet { box-shadow: none; break-inside: avoid; width: auto; height: auto; padding-bottom: 0; overflow: visible; }   /* 余白やURLが付いても2枚に分かれないように、高さを固定しない */
     .box, .box.bad, .box:focus-within, .time input:focus { background: none; outline: none; }
@@ -175,12 +195,19 @@
   </div>
 </div>
 <p class="hint">
-  下の紙の四角をクリックして入力します。Enterで次の四角へ進みます。時間は左が「時」、右が「分」です。続けて「930」と打てば 9:30 になります。名前の間の「↓」の横には、次の家まで何分かかるかを入れます。入力した内容は自動で保存されます。
+  下の紙の四角をクリックして入力します。Enterで次の四角へ進みます。時間は左が「時」、右が「分」です。続けて「930」と打てば 9:30 になります。名前の間の「↓」の横には、次の家まで何分かかるかを入れます。番号の丸を押すと、その番号の内容を消したり、1つ前や後ろへ動かしたりできます。入力した内容は自動で保存されます。
   <span id="status" role="status"></span>
 </p>
 
 <div class="desk">
   <main class="sheet" id="sheet"></main>
+  <div class="menu" id="menu" role="dialog" aria-labelledby="menuTitle" hidden>
+    <p id="menuTitle"></p>
+    <button type="button" id="up">↑ 1つ前へ</button>
+    <button type="button" id="down">↓ 1つ後ろへ</button>
+    <button type="button" id="wipe" class="wipe">内容を消す</button>
+    <button type="button" id="closeMenu">閉じる</button>
+  </div>
 </div>
 
 <script>
@@ -210,7 +237,7 @@
     const row = document.createElement('div');
     row.className = 'row';
     row.innerHTML = `
-      <span class="num"></span>
+      <button type="button" class="num" tabindex="-1" title="押すと、消す・動かすが選べます"></button>
       <span class="box"><input class="name" data-label="お名前" autocomplete="off"></span>
       <span>様</span>${timeBox('お届け時間')}
       <span class="move">
@@ -335,6 +362,7 @@
   }
 
   function showMode(m) {
+    closeMenu();
     mode = m;
     const two = mode === 'two', d = doc[mode] || {};
     document.querySelector(`[name=mode][value=${mode}]`).checked = true;
@@ -387,6 +415,70 @@
     }
     save();
   };
+
+  // ---- 番号を押すと出るメニュー（その行を消す・前後へ動かす） ----
+  const rows = all('.row');
+  let picked = -1;
+  // 2日分のときは、左の日と右の日をまたいで動かさない
+  const canMove = step => {
+    const to = picked + step;
+    return to >= 0 && to < rows.length && (mode === 'one' || Math.floor(to / ROWS) === Math.floor(picked / ROWS));
+  };
+  function pick(n) {
+    picked = n;
+    rows.forEach((row, i) => row.classList.toggle('picked', i === n));
+    if (n < 0) return;
+    $('menuTitle').textContent = `${rows[n].querySelector('.num').textContent}番${names[n].value && `　${names[n].value} 様`}`;
+    $('up').disabled = !canMove(-1);
+    $('down').disabled = !canMove(1);
+    $('wipe').disabled = !getAll().slice(n * 3, n * 3 + 3).some(v => v);
+  }
+  function closeMenu() {
+    $('menu').hidden = true;
+    if (picked >= 0) pick(-1);
+  }
+  function openMenu(n) {
+    document.activeElement?.blur();
+    pick(n);
+    const menu = $('menu'), desk = menu.parentElement;
+    menu.hidden = false;
+    // その行がかくれないように、表の右どなりに出す
+    const d = desk.getBoundingClientRect(), row = rows[n].getBoundingClientRect(), paper = $('sheet').getBoundingClientRect();
+    menu.style.left = `${row.right - d.left + desk.scrollLeft + 8}px`;
+    menu.style.top = `${Math.min(row.top, paper.bottom - menu.offsetHeight - 8) - d.top}px`;
+    menu.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+  // となりの行と中身を入れかえる（となりが空ならそのまま移る）
+  function shift(step) {
+    if (!canMove(step)) return;
+    const v = getAll(), a = picked * 3, b = (picked + step) * 3;
+    const mine = v.slice(a, a + 3);
+    v.splice(a, 3, ...v.slice(b, b + 3));
+    v.splice(b, 3, ...mine);
+    setAll(v);
+    setErased(null);
+    save();
+    pick(picked + step);
+  }
+  $('up').onclick = () => shift(-1);
+  $('down').onclick = () => shift(1);
+  $('wipe').onclick = () => {
+    const before = getAll(), after = [...before];
+    after.fill('', picked * 3, picked * 3 + 3);
+    setAll(after);
+    setErased(before);
+    save();
+    closeMenu();
+  };
+  $('closeMenu').onclick = closeMenu;
+  document.addEventListener('click', e => {
+    const num = e.target.closest('.num');
+    if (num) {
+      const n = rows.indexOf(num.closest('.row'));
+      if (n === picked) closeMenu(); else openMenu(n);
+    } else if (!e.target.closest('.menu')) closeMenu();
+  });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') closeMenu(); });
 
   function typed(el, inserting) {
     if (el.closest('.time')) typeTime(el, inserting);
